@@ -36,3 +36,6 @@ jobs:
 
       - name: Catch the datagrams and check every field
         run: ci/syslog.sh "$HOME/nginx/sbin/nginx"
+
+      - name: TCP and TLS, the framing, a receiver that is late or restarts
+        run: ci/stream.sh "$HOME/nginx/sbin/nginx"

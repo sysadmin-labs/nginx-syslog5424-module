@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Added
+
+- `transport=tcp` and `transport=tls`: the line goes out over TCP
+  (RFC 6587) or TLS (RFC 5425) instead of UDP.  Every worker keeps one
+  connection per target, opened with the first line; a request never waits
+  for the receiver.
+- `framing=octet` (the default, RFC 6587 3.4.1 and RFC 5425) or
+  `framing=lf`.
+- `buffer=` (default `64k`) holds the lines while the receiver is out of
+  reach.  When it is full, new lines are dropped and the number dropped is
+  written to the error log.  A broken connection is retried after 1 s,
+  doubling up to 30 s; a record that went out only in part is sent again
+  whole.
+- `tls_verify=` (default `on`), `tls_trusted_certificate=`, `tls_name=`,
+  `tls_certificate=` and `tls_certificate_key=`.  TLS 1.2 or 1.3; without a
+  port in `server=`, TLS goes to 6514.  A server given as an address is
+  checked against the IP address entries of its certificate.
+- A worker that shuts down does not wait for the receiver; what the socket
+  did not take is reported in the error log.
+- Without `transport=`, or with `transport=udp`, nothing changes.  An nginx
+  built without SSL refuses `transport=tls`.
+
 ### Fixed
 
 - CI: the Test::Nginx cache is now keyed by the Perl build, not just by

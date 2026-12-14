@@ -34,6 +34,9 @@ clock without a year, a hostname and a tag.  RFC 5424 adds what a current
 collector expects, a version, an RFC 3339 timestamp with time zone, an
 explicit process id, a message id and structured data.
 
+The line goes out over UDP, as nginx sends its own, or over TCP (RFC 6587)
+or TLS (RFC 5425) with certificate checking and client certificates.
+
 ## Synopsis
 
 ```nginx
@@ -49,6 +52,13 @@ http {
         location /health {
             syslog5424 off;
         }
+
+        location /api {
+            syslog5424 syslog:server=logs.example.org,tag=api
+                       transport=tls
+                       tls_trusted_certificate=/etc/ssl/syslog-ca.pem
+                       'message=$remote_addr "$request" $status';
+        }
     }
 }
 ```
@@ -63,7 +73,7 @@ A line on the wire then reads
 
 ### `syslog5424`
 
-**syntax:** `syslog5424 syslog:server=<address>[,facility=][,severity=][,tag=][,nohostname] [msgid=<value>] [sd=<value>] message=<value>`
+**syntax:** `syslog5424 syslog:server=<address>[,facility=][,severity=][,tag=][,nohostname] [msgid=<value>] [sd=<value>] message=<value> [transport=udp|tcp|tls] [framing=octet|lf] [buffer=<size>] [tls_...]`
 **syntax:** `syslog5424 off`
 **context:** `http`, `server`, `location`, `if in location`
 
@@ -101,10 +111,46 @@ as a second, forged entry.
 a receiver to accept.  Structured data that does not fit is sent as the NIL
 value rather than cut in half; a message is cut at the end.
 
+## TCP and TLS
+
+`transport=` picks the way the line travels:
+
+| Value | Sent by | Default port |
+|---|---|---|
+| `udp` (default) | nginx's own syslog code, one datagram per line | 514 |
+| `tcp` | this module, RFC 6587 | 514 |
+| `tls` | this module, RFC 5425, TLS 1.2 or 1.3 | 6514 |
+
+The default port applies when `server=` names none.  Over TCP and TLS
+every worker keeps one connection per target and opens it with the first
+line.  Sending never blocks a request: a line goes into a buffer and from
+there onto the socket as far as the socket takes it.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `framing=octet` or `framing=lf` | `octet` | `octet` puts the length and a space in front of each record (RFC 6587 3.4.1), which RFC 5425 requires for TLS.  `lf` ends each record with a line feed, for receivers that read lines.  A line feed cannot occur inside a record, control characters are escaped. |
+| `buffer=<size>` | `64k` | Per worker and target, from `4k` to `1g`.  Holds the lines while the receiver is out of reach.  When it is full, new lines are dropped; the first drop and, once the receiver takes lines again, the number dropped are written to the error log. |
+| `tls_verify=on` or `off` | `on` | Check the chain and the name of the server certificate.  A line is sent only over a connection that passed. |
+| `tls_trusted_certificate=<file>` | | The CA certificates the chain is checked against, required with `tls_verify=on`. |
+| `tls_name=<name>` | host in `server=` | The name checked against the certificate and sent as SNI.  An address is checked against the IP address entries of the certificate and not sent as SNI, so `server=` with an address needs `tls_name=` only when the certificate names a host. |
+| `tls_certificate=<file>`, `tls_certificate_key=<file>` | | A client certificate, for receivers that authenticate their senders. |
+
+When the connection breaks, the module connects again after a pause that
+starts at one second and doubles up to 30 seconds while attempts fail; a
+record that went out only in part is sent again whole.  A worker that shuts
+down, on reload as well, does not wait for the receiver: it hands the socket
+what it takes at once, and the error log says how many bytes were left.  The same destination in two `syslog5424` directives
+means two connections; written once at `http` or `server` level, it is
+inherited and shared.
+
+A connection is a connection like any other to nginx and counts against
+`worker_connections`.  Under TLS 1.3 a receiver refuses a missing or wrong
+client certificate only after the handshake has ended, so the lines written
+in that moment are lost; the error log says why.
+
 ## Limitations
 
-* No TCP (RFC 6587) and no TLS (RFC 5425) transport.  The socket is nginx's
-  own syslog code, which speaks UDP and unix datagram sockets.
+* No RELP, no second receiver to fall back on.
 * No UTF-8 byte order mark in front of the message.
 * No `error_log` in the new format: the error log belongs to nginx and is
   out of reach of a module.
@@ -134,11 +180,17 @@ context.
 ci/build.sh 1.30.5 /tmp/nginx-test
 TEST_NGINX_BINARY=/tmp/nginx-test/sbin/nginx prove -r t/
 ci/syslog.sh /tmp/nginx-test/sbin/nginx
+ci/stream.sh /tmp/nginx-test/sbin/nginx
 ci/reload.sh /tmp/nginx-test/sbin/nginx
 ```
 
 `ci/syslog.sh` binds a UDP port, drives a few requests through nginx and
-matches every field of every datagram against the grammar.
+matches every field of every datagram against the grammar.  `ci/stream.sh`
+does the same over TCP and TLS with receivers in Python that check the
+framing byte by byte, a certificate that does not match, a client
+certificate, a receiver that comes up late, one that restarts and a buffer
+that runs full.  It needs `curl`, `openssl` and `python3`.  `ci/build.sh`
+builds with SSL; `CI_NO_SSL=1` builds without it.
 
 ## License
 

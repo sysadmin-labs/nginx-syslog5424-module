@@ -58,6 +58,28 @@ jobs:
           TEST_NGINX_NO_SHUFFLE=1 \
             TEST_NGINX_BINARY="$HOME/nginx/sbin/nginx" prove -r t/
 
+  nossl:
+    name: nginx without SSL
+    needs: pins
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # transport=tls is compiled only where nginx has SSL.  Without it the
+    # module has to build all the same and refuse transport=tls, which
+    # t/nossl.t checks.
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      - name: Build nginx without SSL
+        run: CI_NO_SSL=1 ci/build.sh '${{ needs.pins.outputs.version }}' "$HOME/nginx"
+
+      - name: Run the test suite
+        run: |
+          TEST_NGINX_NO_SHUFFLE=1 \
+            TEST_NGINX_BINARY="$HOME/nginx/sbin/nginx" prove -r t/
+
   dynamic:
     name: loadable module
     needs: pins

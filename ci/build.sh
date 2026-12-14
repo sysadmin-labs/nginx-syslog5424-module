@@ -74,6 +74,11 @@ cd "$WORK/nginx-$NGINX"
 # the sanitizer workflow builds through this script as well, so that
 # there is one build path and not two that drift apart
 set --
+# with SSL, so that transport=tls is built and tested; CI_NO_SSL=1 builds
+# without it, to see the module compile and refuse transport=tls there
+if [ -z "${CI_NO_SSL:-}" ]; then
+	set -- "$@" --with-http_ssl_module
+fi
 if [ -n "${CI_CC_OPT:-}" ]; then
 	set -- "$@" --with-cc-opt="$CI_CC_OPT"
 fi

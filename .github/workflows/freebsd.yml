@@ -29,8 +29,9 @@ jobs:
         with:
           release: '14'
           prepare: |
-            # curl is not in the FreeBSD base system, ci/syslog.sh needs it
-            pkg install -y git pcre2 curl p5-Test-Nginx
+            # curl and python3 are not in the FreeBSD base system; ci/syslog.sh
+            # needs curl, ci/stream.sh both
+            pkg install -y git pcre2 curl python3 p5-Test-Nginx
           run: |
             . .github/versions.env
             ci/build.sh "$NGINX_VERSION" "$HOME/nginx"
@@ -44,8 +45,11 @@ jobs:
             # from nginx's own syslog code, which talks to a different
             # kernel on this system
             ci/syslog.sh "$HOME/nginx/sbin/nginx"
+            ci/stream.sh "$HOME/nginx/sbin/nginx"
             # www/nginx ships this module as a loadable object, so that is
             # the build the package is made of and it is built here too
             ci/build.sh "$NGINX_VERSION" "$HOME/nginx-dyn" dynamic
             SYSLOG_LOAD_MODULE=$HOME/nginx-dyn/modules/ngx_http_syslog5424_module.so \
               ci/syslog.sh "$HOME/nginx-dyn/sbin/nginx"
+            SYSLOG_LOAD_MODULE=$HOME/nginx-dyn/modules/ngx_http_syslog5424_module.so \
+              ci/stream.sh "$HOME/nginx-dyn/sbin/nginx"
