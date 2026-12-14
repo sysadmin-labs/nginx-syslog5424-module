@@ -183,6 +183,7 @@ events { worker_connections 64; }
 http {
     access_log off;
     client_body_temp_path $WORK/tmp;
+    log_format burst '\$arg_n';
 
     server {
         listen 127.0.0.1:$HTTP;
@@ -227,6 +228,9 @@ http {
         }
 
         location /burst {
+            # one line per request that nginx served, to tell a line sent
+            # twice from a request made twice
+            access_log $WORK/logs/burst.log burst;
             syslog5424 syslog:server=127.0.0.1:$BURST transport=tls
                        tls_trusted_certificate=$pki/ca.pem tls_name=localhost
                        'message=burst \$arg_n \$http_x_probe';
@@ -400,16 +404,31 @@ show tlsip
 	note "a certificate for 127.0.0.1 was not accepted for 127.0.0.1"
 
 echo "== TLS under back pressure"
-n=$(msgs burst 'burst [0-9]* C')
+# the receiver reads slowly: wait until it has had everything, at most 60 s
+i=0
+while :; do
+	n=$(msgs burst 'burst [0-9]* C')
+	dropped=$(grep "syslog5424 dropped [0-9]* lines.*127.0.0.1:$BURST" \
+		"$WORK/logs/error.log" | grep -o "dropped [0-9]*" |
+		awk -v total=0 '{total += $2} END {print total}')
+	[ "$((n + dropped))" -ge 1000 ] && break
+	[ $i -ge 60 ] && break
+	sleep 1
+	i=$((i + 1))
+done
+served=$(grep -c . "$WORK/logs/burst.log" || true)
 uniq=$(grep 'burst [0-9]* C' "$out/burst.txt" | awk '{print $(NF-1)}' | sort -u | wc -l)
-dropped=$(grep -o "syslog5424 dropped [0-9]* lines" "$WORK/logs/error.log" |
-	awk -v total=0 '{total += $3} END {print total}')
-dropped_burst=$(grep "syslog5424 dropped [0-9]* lines.*127.0.0.1:$BURST" "$WORK/logs/error.log" |
-	grep -o "dropped [0-9]*" | awk -v total=0 '{total += $2} END {print total}')
-echo "  $n arrived, $dropped_burst dropped and counted (all targets: $dropped)"
-[ "$((n + dropped_burst))" -eq 1000 ] ||
-	note "arrived and dropped do not add up to 1000"
-[ "$uniq" -eq "$n" ] || note "a line arrived twice"
+echo "  $served requests served, $n lines arrived, $dropped dropped and counted"
+[ "$((n + dropped))" -eq "$served" ] ||
+	note "arrived and dropped do not add up to the $served requests served"
+[ "$served" -eq 1000 ] || note "nginx served $served requests, not 1000"
+if [ "$uniq" -ne "$n" ]; then
+	note "a line arrived twice"
+	grep 'burst [0-9]* C' "$out/burst.txt" | awk '{print $(NF-1)}' |
+		sort | uniq -d | head -5 | sed 's/^/    twice: /' >&2
+	sort "$WORK/logs/burst.log" | uniq -d | head -5 |
+		sed 's/^/    requested twice: /' >&2
+fi
 grep -q '^BAD\|^PARTIAL' "$out/burst.txt" && note "the framing broke under back pressure"
 [ "$(grep -c '^CONN' "$out/burst.txt")" -eq 1 ] ||
 	note "the connection was given up under back pressure"

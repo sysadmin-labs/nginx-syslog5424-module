@@ -172,6 +172,7 @@ qr/syslog5424 keeps \d+ bytes, next attempt in 1000ms .*syslog server: 127\.0\.0
 GET /t
 --- response_body chomp
 ok
+--- wait: 1
 --- error_log eval
 qr/syslog5424 keeps \d+ bytes, next attempt in 1000ms .*syslog server: 127\.0\.0\.1:18594/
 --- no_error_log
