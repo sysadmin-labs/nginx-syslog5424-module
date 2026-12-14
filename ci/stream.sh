@@ -417,15 +417,17 @@ while :; do
 	i=$((i + 1))
 done
 served=$(grep -c . "$WORK/logs/burst.log" || true)
-uniq=$(grep 'burst [0-9]* C' "$out/burst.txt" | awk '{print $(NF-1)}' | sort -u | wc -l)
+# one snapshot for both counts, the receiver may still be writing
+grep 'burst [0-9]* C' "$out/burst.txt" | awk '{print $(NF-1)}' > "$WORK/burst.n" || true
+n=$(grep -c . "$WORK/burst.n" || true)
+uniq=$(sort -u "$WORK/burst.n" | wc -l)
 echo "  $served requests served, $n lines arrived, $dropped dropped and counted"
 [ "$((n + dropped))" -eq "$served" ] ||
 	note "arrived and dropped do not add up to the $served requests served"
 [ "$served" -eq 1000 ] || note "nginx served $served requests, not 1000"
 if [ "$uniq" -ne "$n" ]; then
 	note "a line arrived twice"
-	grep 'burst [0-9]* C' "$out/burst.txt" | awk '{print $(NF-1)}' |
-		sort | uniq -d | head -5 | sed 's/^/    twice: /' >&2
+	sort "$WORK/burst.n" | uniq -d | head -5 | sed 's/^/    twice: /' >&2
 	sort "$WORK/logs/burst.log" | uniq -d | head -5 |
 		sed 's/^/    requested twice: /' >&2
 fi
