@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.1 (2026-12-14)
 
 ### Added
 
@@ -23,6 +23,10 @@
   did not take is reported in the error log.
 - Without `transport=`, or with `transport=udp`, nothing changes.  An nginx
   built without SSL refuses `transport=tls`.
+- CI builds nginx with SSL, and once without it.  `ci/stream.sh` checks
+  TCP and TLS against receivers that check the framing byte by byte, come
+  up late, restart, refuse a certificate or read slowly; it runs in the
+  Syslog, A/UBSan and FreeBSD workflows.
 
 ### Fixed
 
